@@ -493,8 +493,34 @@ input[readonly] { background: rgba(255,255,255,0.02) !important; color: var(--te
 }
 
 /* DATA TABLES */
+/* Report tables routinely run wider than the viewport (sales_report alone
+   has ~20 columns) — overflow-x:auto already lets this div scroll
+   sideways instead of the whole page, but the OS/browser's default
+   scrollbar is thin and auto-hides until actively scrolling, so there was
+   no visible cue that sideways content existed at all (the only way
+   anyone found it was to zoom the whole page out). Styling the scrollbar
+   to always render, in a themed, clearly-grabbable bar, makes that
+   affordance discoverable without needing to downsize the page. */
 .table-responsive {
   overflow-x: auto;
+  scrollbar-width: auto;
+}
+.table-responsive::-webkit-scrollbar {
+  height: 11px;
+}
+.table-responsive::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+}
+.table-responsive::-webkit-scrollbar-thumb {
+  background: var(--primary);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.table-responsive::-webkit-scrollbar-thumb:hover {
+  background: var(--primary-hover);
+  background-clip: padding-box;
 }
 
 .data-table {
@@ -756,12 +782,17 @@ select.form-control {
    applyPadBackground()) rather than being a fixed-height box, so its footer
    note flows normally after the signoff line instead of being pinned to a
    fixed offset from the bottom like the invoice pad's .pad-footer is. */
-/* Now that the quotation shares the invoice's fixed Letter pad, its footer
-   note uses the invoice's pinned .pad-footer position again, and the letter
-   body is a column so the Signature/Date line sits just above the footer
-   instead of floating mid-page. */
-#quotationPadPaper { display: flex; flex-direction: column; box-sizing: border-box; }
-#quotationPadPaper .pad-letter-signoff { margin-top: auto; margin-bottom: 40px; }
+/* The quotation letter is variable-length (bank details/terms text can run
+   to several lines) — rather than locking it to one fixed physical page
+   (which overlapped its own footer note on a perfectly ordinary quotation
+   with the default 4-line bank details block), it now grows like the
+   PO-wise Invoice pad: real header/footer artwork images in normal flow
+   (see .poi-pad/.poi-content above) instead of a stretched background, so
+   nothing distorts or overlaps no matter how long the letter gets. Saving
+   as PDF paginates the same row-aware way the PO invoice does (see
+   saveQuotationAsPDF()), and browser Print repeats the header/footer on
+   every page for free via the shared @media print rules below. */
+#quotationPadPaper .pad-letter-signoff { margin-top: 16px; margin-bottom: 16px; }
 #quotationPadPaper .pad-letter-intro { margin-bottom: 8px; }
 #quotationPadPaper .pad-table { margin-bottom: 8px; }
 
@@ -818,6 +849,12 @@ select.form-control {
   height: auto;
   pointer-events: none;
 }
+
+/* Quotation pad's signature stamp sits above the letter's own "Signature:"
+   line (not a separate boxed sig-authorised like the invoice pads), stacked
+   in a column so the image lands directly over the underline. */
+.qp-signoff-sig-col { display: flex; flex-direction: column; align-items: flex-start; }
+.qp-sig-stamp { height: 40px; margin: 0 0 -8px 2px; }
 
 /* RESPONSIVE / MOBILE LAYOUT */
 @media (max-width: 860px) {
@@ -956,13 +993,14 @@ select.form-control {
      ancestor), so this repeats automatically — the same technique
      savePoInvoiceAsPDF() achieves manually for the "Save" button's export,
      since html2canvas has no concept of page-aware repetition. Heights are
-     the known pixel aspect ratio of po_pad_header.png (1253x248) and
-     po_pad_footer.png (1253x105) scaled to the 8.5in page width, with a
-     small safety margin so body content never touches them. */
+     the real aspect ratio of po_pad_header.png/po_pad_footer.png (cropped
+     from pad.pdf's exact 612x792pt page, so the ratio is known precisely —
+     header ~1.48in, footer ~0.57in at the 8.5in page width), with a small
+     safety margin so body content never touches them. */
   .poi-header-img { position: fixed; top: 0; left: 0; width: 8.5in; }
   .poi-footer-img { position: fixed; bottom: 0; left: 0; width: 8.5in; }
   .poi-watermark { position: fixed; }
-  .poi-content { padding-top: 1.75in !important; padding-bottom: 0.85in !important; }
+  .poi-content { padding-top: 1.55in !important; padding-bottom: 0.65in !important; }
 }
 
 /* The client's real pre-printed pad is US Letter (8.5in x 11in) — this

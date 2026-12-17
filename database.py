@@ -654,6 +654,8 @@ def list_report_customer_options(report_id, client_id):
 
     if report_id in ('sales_report', 'po_invoice_report'):
         _collect(f"SELECT DISTINCT buyer_name FROM sales WHERE client_id = {ph} AND status = 'authorized'", 'buyer_name')
+    elif report_id == 'purchases_report':
+        _collect(f"SELECT DISTINCT supplier_name FROM purchases WHERE client_id = {ph} AND status = 'authorized'", 'supplier_name')
     else:
         _collect(f"SELECT DISTINCT buyer_name FROM sales WHERE client_id = {ph} AND status = 'authorized'", 'buyer_name')
         _collect(f"SELECT DISTINCT supplier_name FROM purchases WHERE client_id = {ph} AND status = 'authorized'", 'supplier_name')

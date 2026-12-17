@@ -2988,12 +2988,12 @@ async function openInvoiceModal(invoiceRef) {
 
     const padDivider = document.getElementById("padDividerLine");
 
-    // The uploaded pad image IS the page — invoice content prints as an
+    // The fixed pad.pdf artwork IS the page — invoice content prints as an
     // overlay on top of it (like text on a pre-printed letterhead sheet),
     // not as a separate block stacked above/below the artwork.
     applyPadBackground(padPaper, headerArea, padDivider, lh, {
       companyTitleId: "padCompanyTitle", subHeadingId: "padSubHeading", contactLineId: "padContactLine"
-    });
+    }, { useFixedPad: true });
 
     document.getElementById("padCustName").innerText = sale.buyer_name || "-";
     document.getElementById("padCustAddress").innerText = sale.address || "";
@@ -3130,11 +3130,12 @@ function imageElementToDataUrl(imgEl) {
 }
 
 // The header/footer pad artwork must repeat on EVERY page of a multi-page
-// PO invoice, not just appear once at the top/bottom of one long canvas
-// (which is what naively rasterizing #poiPadPaper as a whole and slicing it
-// would produce — see the earlier single-canvas-slice approach used by
-// saveElementAsPDF()/saveQuotationAsPDF(), which is fine for content that's
-// always short but wrong here since a PO can span many chalans/pages).
+// PO invoice (or a long quotation), not just appear once at the top/bottom
+// of one long canvas (which is what naively rasterizing the whole pad and
+// slicing it would produce — see saveElementAsPDF()'s single-canvas-slice
+// approach, which is fine for the Sales Invoice/Purchase Order pads since
+// those are always one fixed physical page, but wrong here since a PO can
+// span many chalans and a quotation's letter text/bank-details can run long).
 // Instead: capture the header/footer images once, capture just the
 // scrollable body (.poi-content) as one tall canvas, then plan pages by
 // measuring each table row's own pixel bounds in the LIVE DOM (not a fixed
@@ -3144,8 +3145,21 @@ function imageElementToDataUrl(imgEl) {
 // same row repeated in full at the top of the next. The table header
 // repeats on every page too, and the totals/signature/footer-note block is
 // kept atomic (pushed onto a fresh page if it wouldn't fit whole).
-async function savePoInvoiceAsPDF() {
-  const el = document.getElementById('poiPadPaper');
+// Shared by every pad that uses the fixed pad.pdf artwork as real flowing
+// <img> elements (.poi-header-img/.poi-footer-img/.poi-content) rather than
+// a single stretched background image — PO-wise Invoice and the Quotation
+// letter both grow to an unbounded length (a PO can span many chalans; a
+// quotation's bank-details/terms text varies), so "Save" must paginate
+// across as many physical pages as the content actually needs, repeating
+// the header/footer artwork on every one, with page breaks only ever
+// falling between table rows (never mid-row — see the PO invoice's
+// original comment history for the row-splitting bug this fixes).
+// querySelector is scoped to `el` (not `document`) since more than one pad
+// sharing these classes can exist in the DOM at once (just not open at the
+// same time) — a bare document-wide query would silently grab whichever
+// pad happens to appear first in the DOM instead of the one being exported.
+async function exportPaginatedPadPDF({ padId, rowsContainerId, trailingSelector, filename }) {
+  const el = document.getElementById(padId);
   if (!el) return;
   const container = el.closest('.invoice-modal-container');
   const prevContainerMaxHeight = container ? container.style.maxHeight : null;
@@ -3155,12 +3169,12 @@ async function savePoInvoiceAsPDF() {
   el.style.overflow = "visible";
 
   try {
-    const headerImgEl = document.querySelector('.poi-header-img');
-    const footerImgEl = document.querySelector('.poi-footer-img');
-    const bodyEl = document.querySelector('.poi-content');
+    const headerImgEl = el.querySelector('.poi-header-img');
+    const footerImgEl = el.querySelector('.poi-footer-img');
+    const bodyEl = el.querySelector('.poi-content');
     const theadEl = bodyEl.querySelector('.pad-table thead');
-    const totalsRowEl = bodyEl.querySelector('.pad-totals-row');
-    const rowEls = Array.from(document.getElementById('poiItemsBody').children);
+    const totalsRowEl = bodyEl.querySelector(trailingSelector);
+    const rowEls = Array.from(document.getElementById(rowsContainerId).children);
 
     const headerHeightPt = PAD_PAGE_WIDTH_PT * (headerImgEl.naturalHeight / headerImgEl.naturalWidth);
     const footerHeightPt = PAD_PAGE_WIDTH_PT * (footerImgEl.naturalHeight / footerImgEl.naturalWidth);
@@ -3251,13 +3265,35 @@ async function savePoInvoiceAsPDF() {
       pdf.addImage(footerDataUrl, 'PNG', 0, PAD_PAGE_HEIGHT_PT - footerHeightPt, PAD_PAGE_WIDTH_PT, footerHeightPt);
     });
 
-    pdf.save(`PO_Invoice_${(document.getElementById('poiPoOrder')?.innerText || 'po')}.pdf`);
+    pdf.save(filename);
   } catch (err) {
     alert("Could not save PDF: " + err.message);
   } finally {
     el.style.overflow = prevElOverflow;
     if (container) { container.style.maxHeight = prevContainerMaxHeight; container.style.overflow = prevContainerOverflow; }
   }
+}
+
+async function savePoInvoiceAsPDF() {
+  await exportPaginatedPadPDF({
+    padId: 'poiPadPaper',
+    rowsContainerId: 'poiItemsBody',
+    trailingSelector: '.pad-totals-row',
+    filename: `PO_Invoice_${(document.getElementById('poiPoOrder')?.innerText || 'po')}.pdf`
+  });
+}
+
+// Quotation's trailing block starts at .pad-letter-terms-row (not
+// .pad-totals-row as PO invoice uses) since the quotation also has the
+// payment/bank-details block and the signature sign-off after the totals —
+// all of it needs to land on the same page as a unit, not just the totals.
+async function saveQuotationAsPDF() {
+  await exportPaginatedPadPDF({
+    padId: 'quotationPadPaper',
+    rowsContainerId: 'qpItemsBody',
+    trailingSelector: '.pad-letter-terms-row',
+    filename: `Quotation_${(document.getElementById('qpInvNo')?.innerText || 'quote')}.pdf`
+  });
 }
 
 // ---------------- QUOTATION PRINT PAD ----------------
@@ -3269,13 +3305,14 @@ async function openQuotationModal(quotationNo) {
     if (data.status === "error") { alert("Quotation not found."); return; }
 
     const lh = data.letterhead || {};
-    const padPaper = document.getElementById("quotationPadPaper");
-    const headerArea = document.getElementById("qpHeaderArea");
-    const padDivider = document.getElementById("qpDividerLine");
 
-    applyPadBackground(padPaper, headerArea, padDivider, lh, {
-      companyTitleId: "qpCompanyTitle", subHeadingId: "qpSubHeading", contactLineId: "qpContactLine"
-    });
+    // The quotation pad always shows the fixed pad.pdf artwork (see
+    // .poi-header-img/.poi-footer-img in index.html) — these text fields
+    // are hidden on screen, kept populated only so "Save DOC" (a plain-text
+    // Word export with no pad artwork) still has a header to print.
+    document.getElementById("qpCompanyTitle").innerText = lh.company_name || "";
+    document.getElementById("qpSubHeading").innerText = lh.sub_heading || "";
+    document.getElementById("qpContactLine").innerText = `${lh.address || ''} | Phone: ${lh.phone || ''}`;
 
     document.getElementById("qpCustName").innerText = data.customer_name || "-";
     document.getElementById("qpCustAddress").innerText = data.address || "";
@@ -3339,50 +3376,6 @@ function summarizeQuotationItems(items) {
   if (parts.length === 1) return parts[0];
   if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-}
-
-// The quotation pad grows to fit its (variable-length) letter content
-// instead of being locked to the invoice's fixed 612x792 physical pad size
-// (see applyPadBackground's forceTextHeader), so its PDF export can't reuse
-// saveElementAsPDF()'s single-fixed-page approach either — a longer quote
-// would get silently clipped to one pad-height. This instead captures the
-// element at its natural height and paginates across as many US Letter
-// pages as needed, the same slice-and-addPage recipe saveReportAsPDF() uses.
-async function saveQuotationAsPDF() {
-  const el = document.getElementById('quotationPadPaper');
-  if (!el) return;
-  const container = el.closest('.invoice-modal-container');
-  const prevContainerMaxHeight = container ? container.style.maxHeight : null;
-  const prevContainerOverflow = container ? container.style.overflow : null;
-  const prevElOverflow = el.style.overflow;
-  if (container) { container.style.maxHeight = "none"; container.style.overflow = "visible"; }
-  el.style.overflow = "visible";
-
-  try {
-    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: [PAD_PAGE_WIDTH_PT, PAD_PAGE_HEIGHT_PT] });
-    const imgWidth = PAD_PAGE_WIDTH_PT;
-    const imgHeight = canvas.height * imgWidth / canvas.width;
-    const imgData = canvas.toDataURL('image/jpeg', 0.95);
-
-    let heightLeft = imgHeight;
-    let position = 0;
-    pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-    heightLeft -= PAD_PAGE_HEIGHT_PT;
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-      heightLeft -= PAD_PAGE_HEIGHT_PT;
-    }
-    pdf.save(`Quotation_${(document.getElementById('qpInvNo')?.innerText || 'quote')}.pdf`);
-  } catch (err) {
-    alert("Could not save PDF: " + err.message);
-  } finally {
-    el.style.overflow = prevElOverflow;
-    if (container) { container.style.maxHeight = prevContainerMaxHeight; container.style.overflow = prevContainerOverflow; }
-  }
 }
 
 // Downloads the currently-open quotation as a real .doc file Word can open
@@ -3473,12 +3466,11 @@ function closeQuotationModal() {
   document.getElementById("quotationModal").classList.remove("active");
 }
 
-// Purchase Order pad — deliberately the exact same fixed-size business pad
-// as the Sales Chalan Invoice (openInvoiceModal above), not the growing
-// letter-style layout the Quotation pad uses: same applyPadBackground call
-// (no forceTextHeader, so a configured pad-image background renders here
-// too), same meta-row/table/totals/signature-row structure, and the same
-// saveElementAsPDF() single-fixed-page export.
+// Purchase Order pad — the one remaining print surface still driven by the
+// configurable Business-Pad-Setup image/text header (applyPadBackground()'s
+// original lh.use_pad_image branch): Sales Invoice and Quotation both now
+// always use the fixed pad.pdf artwork (opts.useFixedPad / the dedicated
+// .poi-* structure) and are no longer affected by that settings page.
 async function openPurchaseOrderModal(purchaseOrderNo) {
   if (!purchaseOrderNo) return;
   try {
@@ -3544,6 +3536,16 @@ function closePurchaseOrderModal() {
 const PAD_PAGE_WIDTH_PT = 612;
 const PAD_PAGE_HEIGHT_PT = 792;
 
+// Sales Invoice and Quotation now use a fixed, hardcoded pad design
+// (static/pad_full.png, rasterized from the client's real pad.pdf letterhead
+// at its true 612x792pt size) instead of the Business-Pad-Setup-configurable
+// image/text header — same fixed artwork treatment the PO-wise Invoice pad
+// already uses. These px values are the header/footer band heights measured
+// directly off pad.pdf's own geometry (106.56pt / 41.04pt) converted to the
+// invoice modal's fixed 850px-wide on-screen scale (850/612 px-per-pt).
+const FIXED_PAD_HEADER_PX = 148;
+const FIXED_PAD_FOOTER_PX = 57;
+
 // letterhead_settings.pad_image stores a bare Google Drive file_id (not a
 // URL) — Drive's direct-content URLs send Cross-Origin-Resource-Policy:
 // same-site, which blocks a browser from loading them as a background-image
@@ -3559,10 +3561,28 @@ function padImageSrc(padImage) {
   return `/api/letterhead/pad_image_proxy?id=${encodeURIComponent(padImage)}`;
 }
 
-// Shared pad-image/header layout logic used by both the invoice and
-// quotation print pads so alignment stays identical between the two.
+// Pad-image/header layout logic — Sales Invoice (via opts.useFixedPad) and
+// Purchase Order (via the configurable lh.use_pad_image branch) each call
+// this; Quotation no longer does (see openQuotationModal / .poi-* above).
 function applyPadBackground(padPaper, headerArea, padDivider, lh, ids, opts) {
   opts = opts || {};
+
+  // Sales Invoice / Quotation: always the fixed pad.pdf-sourced artwork,
+  // never the configurable Business-Pad-Setup image/text header (that
+  // remains the Purchase Order pad's own mechanism, untouched below).
+  if (opts.useFixedPad) {
+    padPaper.style.setProperty("--footer-h", `${FIXED_PAD_FOOTER_PX}px`);
+    padPaper.style.backgroundImage = "url('/static/pad_full.png')";
+    padPaper.style.backgroundSize = "100% 100%";
+    padPaper.style.backgroundRepeat = "no-repeat";
+    headerArea.style.display = "none";
+    if (padDivider) padDivider.style.display = "none";
+    padPaper.style.paddingTop = `${FIXED_PAD_HEADER_PX}px`;
+    padPaper.style.paddingBottom = `${FIXED_PAD_FOOTER_PX}px`;
+    padPaper.style.aspectRatio = `${PAD_PAGE_WIDTH_PT} / ${PAD_PAGE_HEIGHT_PT}`;
+    return;
+  }
+
   // Signature positions (see .sig-authorised/.sig-received in style.css) are
   // pinned relative to the bottom of the pad using this footer height, so
   // they stay clear of the pad's pre-printed address bars in both modes.
