@@ -3466,11 +3466,9 @@ function closeQuotationModal() {
   document.getElementById("quotationModal").classList.remove("active");
 }
 
-// Purchase Order pad — the one remaining print surface still driven by the
-// configurable Business-Pad-Setup image/text header (applyPadBackground()'s
-// original lh.use_pad_image branch): Sales Invoice and Quotation both now
-// always use the fixed pad.pdf artwork (opts.useFixedPad / the dedicated
-// .poi-* structure) and are no longer affected by that settings page.
+// Purchase Order pad — same flowing pad.pdf artwork structure as the
+// Quotation (.poi-* images, grows/paginates, shared exportPaginatedPadPDF).
+// No print surface is driven by the Business-Pad-Setup image any more.
 async function openPurchaseOrderModal(purchaseOrderNo) {
   if (!purchaseOrderNo) return;
   try {
@@ -3479,16 +3477,12 @@ async function openPurchaseOrderModal(purchaseOrderNo) {
     if (data.status === "error") { alert("Purchase order not found."); return; }
 
     const lh = data.letterhead || {};
-    const padPaper = document.getElementById("poPadPaper");
-    const headerArea = document.getElementById("poHeaderArea");
-    const padDivider = document.getElementById("poDividerLine");
-
-    const ribbon = document.getElementById("poPendingRibbon");
-    if (ribbon) ribbon.style.display = data.status === "pending" ? "block" : "none";
-
-    applyPadBackground(padPaper, headerArea, padDivider, lh, {
-      companyTitleId: "poCompanyTitle", subHeadingId: "poSubHeading", contactLineId: "poContactLine"
-    });
+    // Same fixed pad.pdf artwork as the Quotation (flowing .poi-* images);
+    // the text header fields are hidden, populated only for "Save DOC".
+    document.getElementById("poCompanyTitle").innerText = lh.company_name || "";
+    document.getElementById("poSubHeading").innerText = lh.sub_heading || "";
+    document.getElementById("poContactLine").innerText = `${lh.address || ''} | Phone: ${lh.phone || ''}`;
+    document.getElementById("poTermsBody").innerText = PO_TERMS.join("\n");
 
     document.getElementById("poCustName").innerText = data.supplier_name || "-";
     document.getElementById("poCustPhone").innerText = data.mobile_number ? `Phone: ${data.mobile_number}` : "";
@@ -3518,6 +3512,45 @@ async function openPurchaseOrderModal(purchaseOrderNo) {
     document.getElementById("purchaseOrderModal").classList.add("active");
   } catch (err) {
     alert("Failed to load purchase order: " + err.message);
+  }
+}
+
+// Standard terms printed on every Purchase Order, after the order details.
+const PO_TERMS = [
+  "1) Payment Terms: Payment shall be made within 10 (ten) days following successful delivery.",
+  "2) Quality Assurance & Rejection: The quality of the stone chips must meet required standards. If rejected at the unloading point due to poor quality or size mixing, the supplier must take back the rejected material and bear all associated costs and liabilities.",
+  "3) Delivery Schedule: Delivery must be completed strictly within the agreed timeframe.",
+  "4) Size Consistency: Stone chips must be delivered in specified sizes without any mixing of different sizes.",
+  "5) Measurement & Quantity Verification: The final quantity of stone chips will be determined strictly by the scale or CFT measurement at the unloading point. This measurement shall be considered final and binding, and the supplier cannot raise any objections or disputes regarding the recorded quantity."
+];
+
+// Terms + signature block must land on one page together (same as Quotation).
+async function savePurchaseOrderAsPDF() {
+  await exportPaginatedPadPDF({
+    padId: 'poPadPaper',
+    rowsContainerId: 'poItemsBody',
+    trailingSelector: '.pad-totals-row',
+    filename: `PurchaseOrder_${(document.getElementById('poInvNo')?.innerText || 'PO')}.pdf`
+  });
+}
+
+// Word export — built server-side (po_docx.py, python-docx) so the pad
+// header/footer artwork repeats on every page like the PDF.
+async function savePurchaseOrderAsDoc() {
+  const poNo = document.getElementById('poInvNo')?.innerText;
+  if (!poNo || poNo === '-') return;
+  try {
+    const res = await apiFetch(`/api/purchase_order/${encodeURIComponent(poNo)}/docx?client_id=${currentClientId}`);
+    if (!res.ok) throw new Error(`server returned ${res.status}`);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = `PurchaseOrder_${poNo}.docx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(link.href);
+  } catch (err) {
+    alert("Could not save Word file: " + err.message);
   }
 }
 

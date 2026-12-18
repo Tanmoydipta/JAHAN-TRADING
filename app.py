@@ -670,6 +670,20 @@ def api_get_purchase_order(purchase_order_no):
     return jsonify(res)
 
 
+@app.route('/api/purchase_order/<purchase_order_no>/docx', methods=['GET'])
+def api_purchase_order_docx(purchase_order_no):
+    client_id = _scoped_client_id(request.args.get('client_id'))
+    if client_id is None:
+        return _forbidden()
+    res = get_purchase_order_data(purchase_order_no, client_id=client_id)
+    if not res:
+        return jsonify({"status": "error", "message": "Purchase order not found"}), 404
+    from po_docx import build_po_docx  # lazy: only needed for this export
+    return Response(
+        build_po_docx(res, STATIC_DIR),
+        mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+
+
 @app.route('/api/purchase_order/<purchase_order_no>/confirm', methods=['POST'])
 def api_confirm_purchase_order(purchase_order_no):
     data = request.json or {}

@@ -793,7 +793,8 @@ select.form-control {
    saveQuotationAsPDF()), and browser Print repeats the header/footer on
    every page for free via the shared @media print rules below. */
 #quotationPadPaper .pad-letter-signoff { margin-top: 16px; margin-bottom: 16px; }
-#quotationPadPaper .pad-letter-intro { margin-bottom: 8px; }
+#quotationPadPaper .pad-letter-intro, #poPadPaper .pad-letter-intro { margin-bottom: 8px; }
+#poTermsBody { font-size: 11.5px; color: #1e293b; }
 #quotationPadPaper .pad-table { margin-bottom: 8px; }
 
 /* The PO-wise Invoice pad also grows to fit content (an unbounded number of
