@@ -3432,6 +3432,7 @@ function saveQuotationAsDoc() {
       <td class="right">Date: <strong>${quotationDate}</strong></td>
     </tr></table>
     <p>To,<br><strong>${custName}</strong><br>${custAddress}</p>
+    <p>${get('qpWelcomeLine')}</p>
     <p><strong>Sub:</strong> ${subLine}</p>
     <p>Dear Sir,</p>
     <p>${introPara}</p>
