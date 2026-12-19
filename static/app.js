@@ -3347,8 +3347,10 @@ async function openQuotationModal(quotationNo) {
     document.getElementById("qpSubLine").innerText =
       `Offer Letter to Supply ${itemsSummary} for ${data.customer_name || 'your'} Project${projectSuffix}.`;
     document.getElementById("qpIntroPara").innerText =
-      `We are pleased to offer you the rate quotation for supply of ${itemsSummary} for your ` +
-      `${data.customer_name || ''} requirement${projectSuffix}. The rate, terms and conditions, and mode of payment are given below.`;
+      `We are pleased to submit this rate quotation for product supply. We look forward to building a successful ` +
+      `business partnership rooted in the quality and reliability of our products. The rate for supply of ` +
+      `${itemsSummary} for your ${data.customer_name || ''} requirement${projectSuffix}, along with the terms and ` +
+      `conditions and mode of payment, is given below.`;
 
     document.getElementById("qpTransportTerms").innerText = data.transport_terms || "With Transport";
     document.getElementById("qpWeighingTerms").innerText = data.weighing_terms || "Unload Point Scale Qty";
@@ -3432,7 +3434,6 @@ function saveQuotationAsDoc() {
       <td class="right">Date: <strong>${quotationDate}</strong></td>
     </tr></table>
     <p>To,<br><strong>${custName}</strong><br>${custAddress}</p>
-    <p>${get('qpWelcomeLine')}</p>
     <p><strong>Sub:</strong> ${subLine}</p>
     <p>Dear Sir,</p>
     <p>${introPara}</p>
